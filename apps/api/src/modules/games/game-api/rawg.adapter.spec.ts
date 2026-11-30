@@ -21,6 +21,24 @@ describe('RawgAdapter', () => {
     global.fetch = realFetch;
   });
 
+  it('calls RAWG_API_BASE_URL when set (tests and local fakes), else api.rawg.io', async () => {
+    const fetchSpy = jest.fn(async () => new Response(JSON.stringify({ count: 0, next: null, previous: null, results: [] })));
+    global.fetch = fetchSpy as unknown as typeof fetch;
+
+    await new RawgAdapter(config({ RAWG_API_KEY: 'k', RAWG_API_BASE_URL: 'http://127.0.0.1:9999/api/' })).searchGames('x');
+    await new RawgAdapter(config({ RAWG_API_KEY: 'k' })).searchGames('x');
+
+    const urls = fetchSpy.mock.calls.map((call) => String((call as unknown[])[0]));
+    expect(urls[0]).toMatch(/^http:\/\/127\.0\.0\.1:9999\/api\/games\?/);
+    expect(urls[1]).toMatch(/^https:\/\/api\.rawg\.io\/api\/games\?/);
+  });
+
+  it('is configured only when RAWG_API_KEY is set', () => {
+    expect(new RawgAdapter(config({})).isConfigured()).toBe(false);
+    expect(new RawgAdapter(config({ RAWG_API_KEY: '' })).isConfigured()).toBe(false);
+    expect(new RawgAdapter(config({ RAWG_API_KEY: 'k' })).isConfigured()).toBe(true);
+  });
+
   it.each([
     ['getGameById', (a: RawgAdapter) => a.getGameById('3498')],
     ['searchGames', (a: RawgAdapter) => a.searchGames('portal')],

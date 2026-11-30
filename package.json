@@ -16,6 +16,7 @@
     "db:migrate": "pnpm --filter @game-review/database migrate:dev",
     "db:push": "pnpm --filter @game-review/database push",
     "db:seed": "pnpm --filter @game-review/database seed",
+    "db:import-games": "pnpm --filter @game-review/database import-games",
     "db:studio": "pnpm --filter @game-review/database studio",
     "clean": "turbo run clean && rm -rf node_modules"
   },

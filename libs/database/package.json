@@ -10,6 +10,7 @@
     "migrate:deploy": "prisma migrate deploy",
     "push": "prisma db push",
     "seed": "tsx src/seed.ts",
+    "import-games": "tsx src/import-games.ts",
     "studio": "prisma studio",
     "build": "tsc",
     "dev": "tsc --watch",

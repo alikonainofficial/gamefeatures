@@ -34,6 +34,7 @@ pnpm run db:migrate    # Apply/create migrations (prisma migrate dev) - the norm
 pnpm run db:push       # Push schema without a migration - throwaway prototyping only
 pnpm run db:seed       # Seed sample data (idempotent; demo_gamer / demo_dev, no admin by default)
 pnpm run db:studio     # Open Prisma Studio GUI
+pnpm db:import-games   # Preload popular games from RAWG (needs DATABASE_URL, RAWG_API_KEY; idempotent)
 
 # Run individual apps
 pnpm --filter @game-review/api dev
@@ -74,6 +75,7 @@ Workspace libraries (`@game-review/shared`, `@game-review/database`, `@game-revi
 - **Prisma errors** become HTTP codes in `PrismaExceptionFilter` (P2002 → 409, P2025/P2003 → 404); use `isPrismaError(error, 'P2002')` for expected duplicates.
 - **Throttling** helpers live in `common/throttle.ts`; the global `ThrottlerGuard` runs before auth guards. `/health` is `@SkipThrottle()`.
 - **Logging** uses Nest's `Logger`, not `console`.
+- **RAWG** (`modules/games/game-api/rawg.adapter.ts`): free plan, 20,000 requests a month, so search results are cached in Redis for 24 h (`rawg:search:v1:*`, a rebuildable cache), searches are throttled (`RAWG_SEARCH_THROTTLE`), and without `RAWG_API_KEY` search and import answer 503. Every page showing RAWG data needs the link to RAWG (the web footer has it). Tests use `FakeRawgAdapter` (`t.rawg`, `t.rawg.configured = false` for no key); the import script's test runs a fake RAWG HTTP server via `RAWG_API_BASE_URL`.
 - **Web**: one socket per tab (`components/socket-provider.tsx`); access token only in memory (`ApiClient` in `lib/api.ts`); avoid `useSearchParams` in pages (needs a Suspense boundary for `next build`).
 - Bug fixes are **test first**: write the regression test, see it fail, then fix.
 

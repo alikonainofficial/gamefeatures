@@ -55,6 +55,13 @@
 - [x] 6.7 🧑 MANUAL: create accounts, deploy, seed, smoke-test
 - [x] 7.1 README, CLAUDE.md and LICENSE
 
+**Phase 8: Game library from RAWG** (added 2026-11-30 at the user's request: the demo only had the 10 seeded games)
+- [x] 8.1 API: RAWG search ready for public use, games ordered by activity
+- [x] 8.2 Import popular games script (`pnpm db:import-games`)
+- [x] 8.3 Web: add games from RAWG in search, RAWG attribution
+- [x] 8.4 Docs and config for the game library
+- [ ] 8.5 🧑 MANUAL: RAWG key on Render, import 500 games, verify
+
 ---
 
 ## Handoff notes (read before continuing)
@@ -479,6 +486,28 @@ Claude Code prepares and checks; **the user** does the account and secret steps.
 
 ---
 
+## Phase 8: Game library from RAWG
+
+The demo shows only the 10 seeded games: the web app never uses RAWG, and the API has no key in production. The user chose both: preload about 500 popular games, and let signed-in users add any other RAWG game from search. RAWG's free plan is non-commercial, 20,000 requests/month, and needs an active link to RAWG on every page that shows its data.
+
+**8.1 API: RAWG search ready for public use, games ordered by activity.** Tests first (e2e with `FakeRawgAdapter`).
+- `GET /games/search/rawg` and `POST /games/import/:externalId` answer 503 "Game search is not available" when `RAWG_API_KEY` is unset (no call to RAWG).
+- RAWG search results are cached in Redis for 24 h per normalized query/page/limit (a rebuildable cache; Redis errors fall back to calling RAWG). Its own throttle: 30 per minute per user or IP.
+- Each RAWG result carries `localSlug` when that game is already in the database (one query for the page), so the UI can link instead of importing.
+- `GET /games` orders by number of feature requests (desc), then name.
+- Commit: `feat(api): cache RAWG search, mark imported games and order games by activity`
+
+**8.2 Import popular games script.** `libs/database/src/import-games.ts`, run with `pnpm db:import-games` (env: `DATABASE_URL`, `RAWG_API_KEY`, optional `IMPORT_GAMES_COUNT`, default 500). Fetches RAWG's most-added games 40 per page and inserts them with `createMany({ skipDuplicates: true })`, so it's idempotent and never changes existing games (seeded ones, dev access, slugs). Prints inserted/skipped counts. Test: e2e runs the script against a local fake RAWG HTTP server (`RAWG_API_BASE_URL`), twice.
+- Commit: `feat(database): import popular games from RAWG`
+
+**8.3 Web: add games from RAWG in search, RAWG attribution.** On `/games?search=…`, below the local results, a "More games from RAWG" section: games already in the database link to their page; others show "Add game" (signed in: import, then open the game page; signed out: "Sign in to add"). The section hides itself when RAWG search is unavailable. The footer shows "Game data and images from RAWG" with a link on every page (the demo note stays demo-only).
+- Commit: `feat(web): add games from RAWG in search, with RAWG attribution`
+
+**8.4 Docs and config.** `RAWG_API_KEY` (`sync: false`) in `render.yaml`; `docs/DEPLOY.md` (key, import step, quota); README (feature, env, attribution); CLAUDE.md.
+- Commit: `docs: document the RAWG game library`
+
+**8.5 🧑 MANUAL.** The user gets a free RAWG key, sets `RAWG_API_KEY` on Render, merges the PR, and runs `pnpm db:import-games` from their Mac with the direct Neon URL. Then: the games list shows ~500 games, a search for a game not in the list offers it from RAWG, adding it works, smoke test passes.
+
 ## Out of scope (don't do these)
 
 - Major upgrades (Next 15, NestJS 11, Prisma 6+), or replacing BullMQ, Socket.IO or zustand.
@@ -540,3 +569,4 @@ _Add an entry whenever reality differs from this plan: date, step, what changed,
 - **2026-11-26, 6.7 done: the demo is live.** Web: https://gamefeatures.vercel.app (Vercel; production branch switched to `improvement-plan`, deployed from it). API: https://gamefeatures-api.onrender.com (Render Blueprint, Frankfurt; Neon Postgres in `eu-central-1`, pooled `DATABASE_URL` + direct `DIRECT_URL`, both with `connect_timeout=15`; Neon's `channel_binding=require` kept, since Prisma 5's engines honour it, as checked locally; Render Key Value reachable, so no Upstash). The user created the accounts, entered the secrets and seeded from their Mac (fresh clone; `prisma migrate deploy` then `pnpm db:seed` with the direct URL). Neon's own "set up with an agent" instructions (Neon CLI, `neon.ts`, driver choice) were not used: the app only needs the two URLs. Checks: `pnpm smoke` passed all 8 steps against both the Render URL and the Vercel URL; CORS preflight from the Vercel origin is allowed; headless Chrome against production: the `refreshToken` cookie is host-only on `gamefeatures.vercel.app` (`Secure`, `HttpOnly`, `SameSite=Lax`), a hard reload keeps the session (`/auth/me` 200 through the rewrite), the socket connects to `wss://gamefeatures-api.onrender.com`; **live vote**: `demo_gamer` voted on `seed-req-04` and `demo_dev`'s open page went 6 → 7 without a reload (undone afterwards); **live notification**: `demo_dev` set `demo_gamer`'s `seed-req-02` to `IN_PROGRESS` and `demo_gamer`'s bell showed "1 unread" after 270 ms (status restored to `UNDER_REVIEW`, dev response unchanged; the two notifications were marked read and stay in `demo_gamer`'s history, since notifications can't be deleted). **`TRUST_PROXY_HOPS=2` verified**: with `LOG_CLIENT_IP=true`, the user found their own public IP as `ip=` in Render's logs, then removed the variable.
 - **2026-11-26, 7.1: README checked against the code.** The old README's endpoint list was wrong in places (e.g. `POST /requests/:id/upvote`, `POST /follows/...` toggles, which no longer exist), so the new **API overview** was rebuilt from the live Swagger spec (43 routes) and links to Swagger instead of listing everything. Every highlight was checked against the code before writing (ranking marker in the same `MULTI` and 1-hour TTL, concurrent-vote tests, atomic refresh claim, room pattern, test counts: 145 e2e + 39 unit in the coverage run, ~96% lines). The env table covers all variables from the `.env.example` files (adds `AUTH_THROTTLE_TTL_MS`, `RAWG_TIMEOUT_MS`, `SEED_ADMIN_USERNAME`). The Mermaid diagram was rendered with mermaid-cli to check it. Screenshots are a marked placeholder (🧑 the user records them). The project-structure tree no longer lists a `docker/` folder (it never existed). CLAUDE.md also gained the deployment notes (Dockerfile, `render.yaml`, `vercel.json`, the `turbo.json` env rule) and the conventions from the handoff notes. `LICENSE` is the standard MIT text.
 - **2026-11-26, after 7.1: pull request and branch switch.** Opened PR #1 (`improvement-plan` → `main`). The README's CI badge now shows `main`, and `docs/DEPLOY.md` has a "Switching the deployed branch" section: merge first, then point Vercel's production branch and the Render service at `main`. Render's docs don't say whether a Blueprint's linked branch can be changed after creation, so the runbook covers both cases and says to keep the old branch while the Blueprint still points at it.
+- **2026-11-30, Phase 8 (8.1–8.3): implementation notes.** Popular means RAWG's `ordering=-added` (most added to users' libraries), not the adapter's existing `-rating` (highest-rated, which favours obscure games with few ratings). The import script lives in `libs/database` like the seed (`tsx`, no Nest, no Redis), so it runs from a laptop with only `DATABASE_URL` and `RAWG_API_KEY`; it uses `createMany({ skipDuplicates: true })`, one insert per 40-game page, and never prints the request URL (it contains the key). Its e2e test runs the real script with `execFile` (async: a blocking `execSync` would stop the in-process fake RAWG server from answering). **Beyond the plan:** `RawgAdapter` reads an optional `RAWG_API_BASE_URL` (unit-tested), the same variable the script uses, so the web flow could be checked in a browser against a local fake RAWG (this workspace can't reach api.rawg.io). Verified in headless Chrome against the production builds: signed out, a RAWG-only game offers "Sign in to add this game"; for "portal" the RAWG section lists only Portal Knights because Portal 2 is already in the local results; signed in as `demo_gamer`, "Add game" imported Hollow Knight and opened `/games/hollow-knight`; searching again shows it as a local game and the RAWG section disappears; the footer links to rawg.io; four RAWG calls for the whole run (repeat searches hit the cache). When a search has no local matches the message now says "No games in the library match your search yet." instead of "No games found.", since RAWG results follow it.

@@ -126,7 +126,8 @@ Put the Vercel URL in the README's **Live demo** section (plan step 7.1).
 | `AUTH_THROTTLE_LIMIT` | `10` | Login/register/refresh per minute per IP. |
 | `PORT` | set by Render | The API listens on it. |
 | `LOG_CLIENT_IP` | unset | `true` only while checking `TRUST_PROXY_HOPS`. |
-| `RAWG_API_KEY`, `RAWG_TIMEOUT_MS` | optional | Game search/import from RAWG; the seeded games don't need it. |
+| `RAWG_API_KEY` | *dashboard* | Free key from rawg.io/apidocs. Enables "More games from RAWG" in search and adding games. Without it those answer 503 and the web app hides them. |
+| `RAWG_TIMEOUT_MS` | optional | Max time for one RAWG call (default 5000). |
 
 OAuth (`GOOGLE_*`, `TWITCH_*`) and push (`FIREBASE_*`) stay unset in the demo.
 
@@ -138,6 +139,23 @@ OAuth (`GOOGLE_*`, `TWITCH_*`) and push (`FIREBASE_*`) stay unset in the demo.
 
 - Push to the deployed branch. Vercel builds every push; Render deploys once the commit's CI checks pass (`autoDeployTrigger: checksPass`). The container applies any new migrations on start.
 - After a deploy: `pnpm smoke <vercel url>`.
+
+## Game library (RAWG)
+
+The game library comes from [RAWG](https://rawg.io), a free database of 500,000+ games. Its free API plan is for non-commercial use, allows 20,000 requests a month, and requires an active link to RAWG on every page that shows its data (the web app's footer has it).
+
+1. **Get a key:** sign up at https://rawg.io/apidocs and copy your API key.
+2. **Render:** `gamefeatures-api` → **Environment** → add `RAWG_API_KEY` = your key → **Save** (the API restarts). Search on the site now shows "More games from RAWG", and signed-in users can add any game.
+3. **Preload popular games (once, from your machine),** from the repo root with the **direct** Neon URL, the same way as the seed:
+   ```bash
+   read -rs "NEON_DIRECT?Paste the DIRECT Neon URL: "; echo
+   read -rs "RAWG_KEY?Paste the RAWG API key: "; echo
+   DATABASE_URL="$NEON_DIRECT" RAWG_API_KEY="$RAWG_KEY" pnpm db:import-games
+   unset NEON_DIRECT RAWG_KEY
+   ```
+   It imports RAWG's 500 most-added games (`IMPORT_GAMES_COUNT` changes that, up to 2000) and costs about 13 requests. It's idempotent: games already in the library (the seeded ones, anything added since) are left untouched, so running it again only adds what's missing.
+
+How the quota is protected: RAWG search results are cached in Redis for 24 hours, searches are limited to 30 a minute per visitor, adding a game to 10 an hour per user, and the app only searches RAWG when someone submits a search.
 
 ## Switching the deployed branch
 

@@ -23,13 +23,20 @@ export interface RawgSearchResponse {
 @Injectable()
 export class RawgAdapter {
   private readonly apiKey: string;
-  private readonly baseUrl = 'https://api.rawg.io/api';
+  /** RAWG_API_BASE_URL overrides it for local fakes and tests. */
+  private readonly baseUrl: string;
   /** Upper bound for one RAWG call, so a slow upstream can't hold requests open. */
   private readonly timeoutMs: number;
 
   constructor(private readonly configService: ConfigService) {
     this.apiKey = this.configService.get('RAWG_API_KEY') || '';
+    this.baseUrl = (this.configService.get<string>('RAWG_API_BASE_URL') || 'https://api.rawg.io/api').replace(/\/+$/, '');
     this.timeoutMs = positiveInt(this.configService.get('RAWG_TIMEOUT_MS'), 5000);
+  }
+
+  /** False when RAWG_API_KEY is unset: callers answer 503 instead of calling RAWG without a key. */
+  isConfigured(): boolean {
+    return this.apiKey.length > 0;
   }
 
   async searchGames(query: string, page = 1, pageSize = 20): Promise<RawgSearchResponse> {

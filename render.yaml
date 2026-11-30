@@ -49,6 +49,10 @@ services:
       # login/register/refresh, per minute per client IP
       - key: AUTH_THROTTLE_LIMIT
         value: '10'
+      # Free RAWG key (https://rawg.io/apidocs): game search and "add from RAWG". Without it those
+      # answer 503 and the web app hides them.
+      - key: RAWG_API_KEY
+        sync: false
 
   # Free Key Value: in-memory only, data is lost on restart. That's fine: Redis holds only the
   # rebuildable ranking index and short-lived BullMQ jobs.
