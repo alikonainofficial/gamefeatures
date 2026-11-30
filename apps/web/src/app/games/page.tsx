@@ -4,6 +4,7 @@ import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { api } from '@/lib/api';
 import { GameCard } from '@/components/games/game-card';
+import { RawgResults } from '@/components/games/rawg-results';
 import { SearchBar } from '@/components/search/search-bar';
 
 interface Game {
@@ -100,7 +101,9 @@ function GamesResults() {
         <GamesGridSkeleton />
       ) : games.length === 0 ? (
         <div className="text-center py-12">
-          <p className="text-gray-600 text-lg">No games found.</p>
+          <p className="text-gray-600 text-lg">
+            {search ? 'No games in the library match your search yet.' : 'No games found.'}
+          </p>
           {search && (
             <p className="text-gray-500 mt-2">
               Try searching with different keywords or{' '}
@@ -140,6 +143,10 @@ function GamesResults() {
             </div>
           )}
         </>
+      )}
+
+      {search && !isLoading && (
+        <RawgResults search={search} shownSlugs={games.map((game) => game.slug)} />
       )}
     </>
   );
