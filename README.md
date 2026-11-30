@@ -13,6 +13,7 @@ Built as a TypeScript monorepo: a NestJS API, a Next.js web app, PostgreSQL, Red
 
 - On the login page, click **Try as gamer** or **Try as developer** to sign in to a shared demo account with one click (`demo_gamer` / `demo_dev`, password `try-the-demo`). `demo_dev` is the developer of *Portal 2* and can change the status of its requests.
 - **The first visit after a quiet spell takes up to a minute.** The API runs on a free Render instance that sleeps after 15 idle minutes; the site shows a "Waking up the free demo server" banner and reloads by itself once the API answers.
+- Browse a library of ~500 popular games, or search for any other game: if it isn't in the library yet, it shows up under **More games from RAWG**, and once you're signed in you can add it with one click.
 - Try it in two browsers: vote on a request in one and watch the count change in the other, or change a request's status as `demo_dev` and watch `demo_gamer`'s notification bell.
 - The demo data may be reset, so please don't post anything personal. API docs (Swagger): https://gamefeatures-api.onrender.com/docs
 
@@ -51,7 +52,8 @@ flowchart LR
 - **Refresh-token rotation with hashed tokens.** Access tokens live 15 minutes, in memory only. Refresh tokens rotate on every use, are stored as SHA-256 hashes, and are claimed with a single atomic `deleteMany`, so two parallel refreshes with the same cookie get exactly one success.
 - **Room-scoped sockets.** Each user's private `user:<id>` room is joined by the server on an authenticated connection only; clients may join nothing but public `request:<id>` rooms (validated by pattern), so nobody can listen in on another user's notifications.
 - **Rate limiting that knows about proxies.** A global per-IP limit plus a stricter one on login, register and refresh, with `trust proxy` hops configured for the real chain (browser → Vercel → Render) and verified in production.
-- **End-to-end tests against real Postgres and Redis.** 145 Jest e2e tests boot the real Nest app on a random port and talk to it over HTTP and Socket.IO, covering auth, voting races, ranking, notifications, rate limits, the seed script and more. Together with the unit tests they run under an 80% line-coverage floor (currently ~96%).
+- **A full game library without storing one.** About 500 popular games are preloaded from [RAWG](https://rawg.io) by an idempotent import script; any other game is found through RAWG search and added on demand. RAWG results are cached in Redis for 24 hours (and still served if Redis is down), throttled per visitor, and marked when a game is already in the library, so the free 20,000-requests-a-month quota goes a long way.
+- **End-to-end tests against real Postgres and Redis.** 157 Jest e2e tests boot the real Nest app on a random port and talk to it over HTTP and Socket.IO, covering auth, voting races, ranking, notifications, rate limits, the seed script and more. Together with the unit tests they run under an 80% line-coverage floor (currently ~96%).
 - **CI that tests what ships.** GitHub Actions runs lint, typecheck, unit, e2e (with coverage) and web tests, then builds the production Docker image, boots it against an empty database, seeds it and runs the production smoke test against the container.
 
 ## Tech stack
@@ -109,6 +111,8 @@ docker compose up -d
 pnpm db:generate
 pnpm db:migrate      # apply migrations
 pnpm db:seed         # sample games, requests and the demo accounts
+# optional: preload popular games from RAWG (needs RAWG_API_KEY)
+# RAWG_API_KEY=your-key pnpm db:import-games
 
 # Run API + web (the libraries are built first)
 pnpm dev
@@ -160,7 +164,7 @@ Full, interactive reference: Swagger at `/docs` ([live](https://gamefeatures-api
 |---|---|
 | Health | `GET /health` |
 | Auth | `POST /auth/register`, `/auth/login`, `/auth/refresh`, `/auth/logout` · `GET /auth/me` · OAuth: `GET /auth/oauth/google`, `/auth/oauth/twitch` |
-| Games | `GET /games`, `/games/:slug`, `/games/:slug/requests?sort=hot\|top\|new` · `GET /games/search/rawg` · `POST /games/import/:externalId` |
+| Games | `GET /games` (most-discussed first), `/games/:slug`, `/games/:slug/requests?sort=hot\|top\|new` · `GET /games/search/rawg` (cached; `localSlug` marks games already in the library) · `POST /games/import/:externalId` |
 | Requests | `POST /requests` · `GET /requests/:id` · `PUT`/`DELETE /requests/:id/vote` · `PATCH /requests/:id/status` (the game's developer) |
 | Comments | `GET`/`POST /requests/:requestId/comments` · `PUT`/`DELETE /comments/:id/like` |
 | Users & follows | `GET /users/:username`, `/users/:username/requests`, `/users/me/feed` · `PATCH /users/me` · `PUT`/`DELETE /follows/users/:userId`, `/follows/games/:gameId` · followers/following lists |
@@ -188,7 +192,8 @@ Each app documents its variables in its `.env.example`. The main ones:
 | `THROTTLE_TTL_MS`, `THROTTLE_LIMIT` | `60000`, `100` | Global per-IP rate limit. |
 | `AUTH_THROTTLE_LIMIT`, `AUTH_THROTTLE_TTL_MS` | `10`, `60000` | Login, register and refresh. |
 | `LOG_CLIENT_IP` | `false` | Logs the resolved client IP per request, to verify `TRUST_PROXY_HOPS`. |
-| `RAWG_API_KEY`, `RAWG_TIMEOUT_MS` | unset, `5000` | Optional game search and import. |
+| `RAWG_API_KEY` | unset | Free [RAWG](https://rawg.io/apidocs) key: game search and adding games (503 without it, and the web app hides that section). |
+| `RAWG_TIMEOUT_MS`, `RAWG_API_BASE_URL` | `5000`, RAWG | Timeout per RAWG call; base URL override for local fakes. |
 | `GOOGLE_*`, `TWITCH_*`, `FIREBASE_*` | unset | Optional OAuth and push notifications. |
 
 **Web** (`apps/web/.env.local`; read at build time)
@@ -203,6 +208,8 @@ Each app documents its variables in its `.env.example`. The main ones:
 | `NEXT_PUBLIC_API_URL` | `/api/v1` | Override the REST base URL (bypassing the proxy breaks the cookie in production). |
 
 **Seed** (`pnpm db:seed`): `SEED_DEMO_PASSWORD`, and optionally `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD`, `SEED_ADMIN_USERNAME`.
+
+**Game import** (`pnpm db:import-games`): `DATABASE_URL`, `RAWG_API_KEY`, optional `IMPORT_GAMES_COUNT` (default 500, max 2000).
 
 ## Deployment
 
@@ -222,6 +229,7 @@ The live demo runs entirely on free tiers: **Vercel** (web), **Render** (API Doc
 - **OAuth and push notifications are off in the demo.** Google/Twitch login and Firebase push work when configured, but the demo has no credentials for them.
 - **Per-IP limits assume traffic comes through the web app.** Someone calling the API's own URL directly can forge part of `X-Forwarded-For` and spread requests across fake IPs. A shared secret between Vercel and the API would close this.
 - **Redis on the free tier is in-memory.** A restart drops queued notification jobs that hadn't run yet (rankings rebuild themselves).
+- **Game data comes from RAWG's free plan**, which is for non-commercial use (20,000 requests a month) and requires the link to RAWG shown in the footer.
 - No email verification or password reset.
 
 ## License
