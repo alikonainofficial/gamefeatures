@@ -57,7 +57,7 @@
 
 **Phase 8: Game library from RAWG** (added 2026-11-30 at the user's request: the demo only had the 10 seeded games)
 - [x] 8.1 API: RAWG search ready for public use, games ordered by activity
-- [ ] 8.2 Import popular games script (`pnpm db:import-games`)
+- [x] 8.2 Import popular games script (`pnpm db:import-games`)
 - [ ] 8.3 Web: add games from RAWG in search, RAWG attribution
 - [ ] 8.4 Docs and config for the game library
 - [ ] 8.5 🧑 MANUAL: RAWG key on Render, import 500 games, verify
