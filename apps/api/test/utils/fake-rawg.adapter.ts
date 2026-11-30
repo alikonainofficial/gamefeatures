@@ -3,6 +3,12 @@ import { RawgGame, RawgSearchResponse } from '../../src/modules/games/game-api/r
 /** In-memory stand-in for RawgAdapter so tests never call the real RAWG API. */
 export class FakeRawgAdapter {
   private readonly games = new Map<string, RawgGame>();
+  /** Set to false to simulate a deployment without RAWG_API_KEY. */
+  configured = true;
+
+  isConfigured(): boolean {
+    return this.configured;
+  }
 
   add(game: Partial<RawgGame> & Pick<RawgGame, 'id' | 'name'>): RawgGame {
     const full: RawgGame = {
@@ -20,6 +26,7 @@ export class FakeRawgAdapter {
 
   clear(): void {
     this.games.clear();
+    this.configured = true;
   }
 
   async searchGames(query: string, page = 1, pageSize = 20): Promise<RawgSearchResponse> {

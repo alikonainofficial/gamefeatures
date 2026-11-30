@@ -32,6 +32,11 @@ export class RawgAdapter {
     this.timeoutMs = positiveInt(this.configService.get('RAWG_TIMEOUT_MS'), 5000);
   }
 
+  /** False when RAWG_API_KEY is unset: callers answer 503 instead of calling RAWG without a key. */
+  isConfigured(): boolean {
+    return this.apiKey.length > 0;
+  }
+
   async searchGames(query: string, page = 1, pageSize = 20): Promise<RawgSearchResponse> {
     const url = `${this.baseUrl}/games?key=${this.apiKey}&search=${encodeURIComponent(query)}&page=${page}&page_size=${pageSize}`;
     return (await this.getJson<RawgSearchResponse>(url, 'Failed to search RAWG API'))!;

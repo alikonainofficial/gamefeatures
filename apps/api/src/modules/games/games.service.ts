@@ -1,26 +1,64 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  Inject,
+  Injectable,
+  Logger,
+  NotFoundException,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import Redis from 'ioredis';
 import { PrismaService } from '../../prisma/prisma.service';
+import { REDIS_CLIENT } from '../../redis/redis.module';
 import { isPrismaError } from '../../common/prisma/is-prisma-error';
 import { RawgAdapter, RawgGame } from './game-api/rawg.adapter';
 
+type RawgSearchPage = {
+  data: ReturnType<GamesService['mapRawgGame']>[];
+  meta: { total: number; page: number; limit: number; totalPages: number };
+};
+
+/** RAWG search results are cached this long (a rebuildable cache: losing it costs only quota). */
+const RAWG_SEARCH_CACHE_SECONDS = 24 * 60 * 60;
+
 @Injectable()
 export class GamesService {
+  private readonly logger = new Logger(GamesService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly rawgAdapter: RawgAdapter,
+    @Inject(REDIS_CLIENT) private readonly redis: Redis,
   ) {}
 
   async searchRawg(query: string, page = 1, limit = 20) {
-    const result = await this.rawgAdapter.searchGames(query, page, limit);
+    this.ensureRawgConfigured();
+    const normalized = query.trim().replace(/\s+/g, ' ').toLowerCase();
+    const cacheKey = `rawg:search:v1:${page}:${limit}:${normalized}`;
+
+    let result = await this.readCache(cacheKey);
+    if (!result) {
+      const response = await this.rawgAdapter.searchGames(normalized, page, limit);
+      result = {
+        data: response.results.map((game) => this.mapRawgGame(game)),
+        meta: {
+          total: response.count,
+          page,
+          limit,
+          totalPages: Math.ceil(response.count / limit),
+        },
+      };
+      await this.writeCache(cacheKey, result);
+    }
+
+    // Looked up on every request (not cached), so games imported since show up as local.
+    const local = await this.prisma.game.findMany({
+      where: { externalId: { in: result.data.map((game) => game.externalId) } },
+      select: { externalId: true, slug: true },
+    });
+    const localSlugs = new Map(local.map((game) => [game.externalId, game.slug]));
 
     return {
-      data: result.results.map((game) => this.mapRawgGame(game)),
-      meta: {
-        total: result.count,
-        page,
-        limit,
-        totalPages: Math.ceil(result.count / limit),
-      },
+      data: result.data.map((game) => ({ ...game, localSlug: localSlugs.get(game.externalId) ?? null })),
+      meta: result.meta,
     };
   }
 
@@ -33,6 +71,8 @@ export class GamesService {
     if (existing) {
       return existing;
     }
+
+    this.ensureRawgConfigured();
 
     // Fetch from RAWG
     const rawgGame = await this.rawgAdapter.getGameById(externalId);
@@ -78,7 +118,8 @@ export class GamesService {
             select: { featureRequests: true, gameFollows: true },
           },
         },
-        orderBy: { name: 'asc' },
+        // Games people are discussing first; the rest alphabetically.
+        orderBy: [{ featureRequests: { _count: 'desc' } }, { name: 'asc' }],
         skip,
         take: limit,
       }),
@@ -153,6 +194,31 @@ export class GamesService {
     }
 
     return game;
+  }
+
+  private ensureRawgConfigured(): void {
+    if (!this.rawgAdapter.isConfigured()) {
+      throw new ServiceUnavailableException('Game search is not available');
+    }
+  }
+
+  /** Cache read that never fails the request: a Redis problem just means asking RAWG again. */
+  private async readCache(key: string): Promise<RawgSearchPage | null> {
+    try {
+      const cached = await this.redis.get(key);
+      return cached ? (JSON.parse(cached) as RawgSearchPage) : null;
+    } catch (error) {
+      this.logger.warn(`RAWG search cache read failed: ${(error as Error).message}`);
+      return null;
+    }
+  }
+
+  private async writeCache(key: string, value: RawgSearchPage): Promise<void> {
+    try {
+      await this.redis.set(key, JSON.stringify(value), 'EX', RAWG_SEARCH_CACHE_SECONDS);
+    } catch (error) {
+      this.logger.warn(`RAWG search cache write failed: ${(error as Error).message}`);
+    }
   }
 
   private mapRawgGame(game: RawgGame) {

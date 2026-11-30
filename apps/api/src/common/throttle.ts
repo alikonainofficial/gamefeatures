@@ -50,6 +50,14 @@ export function userOrIpTracker(req: Record<string, any>): string {
   return `ip:${req.ip}`;
 }
 
+/**
+ * RAWG searches: 30 per minute per user or IP. Results are cached, but every miss spends part of
+ * RAWG's free quota (20,000 requests a month), and the search is open to anonymous visitors.
+ */
+export const RAWG_SEARCH_THROTTLE = {
+  default: { limit: 30, ttl: 60 * 1000, getTracker: userOrIpTracker },
+};
+
 /** RAWG imports: 10 per hour per user (F16). */
 export const IMPORT_THROTTLE = {
   default: { limit: 10, ttl: 60 * 60 * 1000, getTracker: userOrIpTracker },

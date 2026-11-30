@@ -13,7 +13,7 @@ import { OptionalAuthGuard } from '../auth/guards/optional-auth.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { ListGamesQueryDto } from './dto/list-games-query.dto';
 import { Throttle } from '@nestjs/throttler';
-import { IMPORT_THROTTLE } from '../../common/throttle';
+import { IMPORT_THROTTLE, RAWG_SEARCH_THROTTLE } from '../../common/throttle';
 import { SearchGamesDto } from './dto/search-games.dto';
 
 @ApiTags('games')
@@ -28,7 +28,12 @@ export class GamesController {
   }
 
   @Get('search/rawg')
-  @ApiOperation({ summary: 'Search games from RAWG API' })
+  @Throttle(RAWG_SEARCH_THROTTLE)
+  @ApiOperation({
+    summary: 'Search games from RAWG API',
+    description:
+      'Results are cached for 24 h. `localSlug` is set when the game is already in the database. 503 when RAWG is not configured.',
+  })
   async searchRawg(@Query() dto: SearchGamesDto) {
     return this.gamesService.searchRawg(dto.query, dto.page, dto.limit);
   }

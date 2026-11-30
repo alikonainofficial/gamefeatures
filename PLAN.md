@@ -55,6 +55,13 @@
 - [x] 6.7 🧑 MANUAL: create accounts, deploy, seed, smoke-test
 - [x] 7.1 README, CLAUDE.md and LICENSE
 
+**Phase 8: Game library from RAWG** (added 2026-11-30 at the user's request: the demo only had the 10 seeded games)
+- [x] 8.1 API: RAWG search ready for public use, games ordered by activity
+- [ ] 8.2 Import popular games script (`pnpm db:import-games`)
+- [ ] 8.3 Web: add games from RAWG in search, RAWG attribution
+- [ ] 8.4 Docs and config for the game library
+- [ ] 8.5 🧑 MANUAL: RAWG key on Render, import 500 games, verify
+
 ---
 
 ## Handoff notes (read before continuing)
@@ -478,6 +485,28 @@ Claude Code prepares and checks; **the user** does the account and secret steps.
 **Commit:** `docs: update README, CLAUDE.md and add MIT license`
 
 ---
+
+## Phase 8: Game library from RAWG
+
+The demo shows only the 10 seeded games: the web app never uses RAWG, and the API has no key in production. The user chose both: preload about 500 popular games, and let signed-in users add any other RAWG game from search. RAWG's free plan is non-commercial, 20,000 requests/month, and needs an active link to RAWG on every page that shows its data.
+
+**8.1 API: RAWG search ready for public use, games ordered by activity.** Tests first (e2e with `FakeRawgAdapter`).
+- `GET /games/search/rawg` and `POST /games/import/:externalId` answer 503 "Game search is not available" when `RAWG_API_KEY` is unset (no call to RAWG).
+- RAWG search results are cached in Redis for 24 h per normalized query/page/limit (a rebuildable cache; Redis errors fall back to calling RAWG). Its own throttle: 30 per minute per user or IP.
+- Each RAWG result carries `localSlug` when that game is already in the database (one query for the page), so the UI can link instead of importing.
+- `GET /games` orders by number of feature requests (desc), then name.
+- Commit: `feat(api): cache RAWG search, mark imported games and order games by activity`
+
+**8.2 Import popular games script.** `libs/database/src/import-games.ts`, run with `pnpm db:import-games` (env: `DATABASE_URL`, `RAWG_API_KEY`, optional `IMPORT_GAMES_COUNT`, default 500). Fetches RAWG's most-added games 40 per page and inserts them with `createMany({ skipDuplicates: true })`, so it's idempotent and never changes existing games (seeded ones, dev access, slugs). Prints inserted/skipped counts. Test: e2e runs the script against a local fake RAWG HTTP server (`RAWG_API_BASE_URL`), twice.
+- Commit: `feat(database): import popular games from RAWG`
+
+**8.3 Web: add games from RAWG in search, RAWG attribution.** On `/games?search=…`, below the local results, a "More games from RAWG" section: games already in the database link to their page; others show "Add game" (signed in: import, then open the game page; signed out: "Sign in to add"). The section hides itself when RAWG search is unavailable. The footer shows "Game data and images from RAWG" with a link on every page (the demo note stays demo-only).
+- Commit: `feat(web): add games from RAWG in search, with RAWG attribution`
+
+**8.4 Docs and config.** `RAWG_API_KEY` (`sync: false`) in `render.yaml`; `docs/DEPLOY.md` (key, import step, quota); README (feature, env, attribution); CLAUDE.md.
+- Commit: `docs: document the RAWG game library`
+
+**8.5 🧑 MANUAL.** The user gets a free RAWG key, sets `RAWG_API_KEY` on Render, merges the PR, and runs `pnpm db:import-games` from their Mac with the direct Neon URL. Then: the games list shows ~500 games, a search for a game not in the list offers it from RAWG, adding it works, smoke test passes.
 
 ## Out of scope (don't do these)
 

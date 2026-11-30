@@ -21,6 +21,12 @@ describe('RawgAdapter', () => {
     global.fetch = realFetch;
   });
 
+  it('is configured only when RAWG_API_KEY is set', () => {
+    expect(new RawgAdapter(config({})).isConfigured()).toBe(false);
+    expect(new RawgAdapter(config({ RAWG_API_KEY: '' })).isConfigured()).toBe(false);
+    expect(new RawgAdapter(config({ RAWG_API_KEY: 'k' })).isConfigured()).toBe(true);
+  });
+
   it.each([
     ['getGameById', (a: RawgAdapter) => a.getGameById('3498')],
     ['searchGames', (a: RawgAdapter) => a.searchGames('portal')],
